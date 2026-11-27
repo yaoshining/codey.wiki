@@ -20,6 +20,7 @@
 | `codey --help` | 查看命令行选项 |
 | `codey --version` | 查看 Codey 版本 |
 | `codey --pi-version` | 查看底层 Pi 运行时版本 |
+| `codey-t3 --version` | 查看 T3 兼容入口报告的 Pi 运行时版本 |
 | `codey --resume` | 选择一个已保存的会话 |
 | `/login` | 配置已列出的模型服务商登录 |
 | `/provider` | 添加或编辑自定义模型网关和模型 ID |
