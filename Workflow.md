@@ -18,15 +18,27 @@ Plan 的模型请求仅提供工作区目录浏览与小型文本文件读取。
 
 用配置的中断键取消当前请求。`/plan cancel` 丢弃规划上下文并留在只读模式。要实施，输入 `/plan execute` 并选择切换，之后再提交一条明确的执行请求。切换只恢复进入 Plan 前的工具，不会立即请求模型或执行计划。已保存的 Plan 会话恢复为只读，也不会自动运行。全新的 Plan-only 会话沿用 Pi 的保存规则，尚无普通对话时可能没有可恢复的会话文件。
 
-首版仅支持普通 Codey 交互终端。T3/Y3Code、ACP、Pi RPC、打印／JSON、macOS Seatbelt 终端和 Linux Docker 沙箱均未接入。普通终端的 Plan 工具限制针对模型，进程内已安装的可信扩展仍由普通 Codey 加载。
+普通终端的 Plan 工具限制针对模型，进程内已安装的可信扩展仍由普通 Codey 加载。这里的终端用法与下方 Local ACP 的启动和确认流程分别适用。
+
+### macOS 沙箱 Local ACP 的只读 Plan
+
+在 Local command 的启动参数中使用 `acp`、`--sandbox=workspace-write` 和 `--acp-plan`，然后新建一条聊天。固定只读启动也可使用 `--sandbox=read-only`。输入 `/plan` 或 `/plan <任务>` 后，本轮和后续消息只用 Seatbelt 的只读目录和文本检查及结构化提问。审查、文件写入、Shell、MCP 和工具联网都不可用。
+
+输入 `/plan execute` 后，在客户端表单选择 **Return to execution**，再另发一条消息才会开始执行。拒绝、关闭表单或等待超时会留在 Plan。没有表单支持的客户端不能确认执行，可以输入 `/plan cancel` 丢弃计划并回到原沙箱模式。停止当前模型请求会保留只读状态。恢复会话要使用同样的启动选项和工作区，旧 ACP 会话继续使用原参数。
+
+## Local ACP 执行中的任务清单
+
+macOS 沙箱 Local ACP 通过 ACP v1 的 `session/update` 发送执行中的完整 `plan` 清单。支持该事件的客户端可在对话中显示进度，空清单用于清除。它只报告执行进度。Local ACP 的只读审查轮和设置页探测不会调用这个工具。清单来自执行模式的 `update_plan` 工具，在只读 Plan 中不可用。
 
 ## 审查改动
 
 | 命令 | 范围 |
 | --- | --- |
 | `/review` | 暂存、未暂存及 Git 未忽略的未跟踪文件 |
+| `/review --interactive` | 在普通终端、macOS 沙箱终端或支持 ACP 表单的 Local ACP 客户端中选择审查范围。最多列出 20 个本地分支或 HEAD 的近期非合并提交，也可手动输入。取消不会开始审查。 |
 | `/review main` | 本地 `main` 和 HEAD 的共同祖先到 HEAD 的已提交改动 |
 | `/review origin/main` | 使用本地已存在的 `origin/main` 引用，审查已提交改动 |
+| `/review --commit <完整 SHA>` | 指定本地非合并提交相对于其父提交的改动，需完整 40 位 SHA。根提交与空树比较。 |
 
 审查开始与结束标记出现在对话区。它将一次有界的 diff 交给所选模型，按优先级汇报问题和文件行号。它不写审查文件、工作树或索引。在线模型可能收到未发布代码并产生费用。输入上限为 64 KiB 和 100 个未跟踪文件，过大时请缩小范围。终端中可以按 Esc 或当前配置的中断键取消。 [审查详情](https://github.com/yaoshining/codey/blob/main/codey/README.md#review-changes)
 
@@ -41,6 +53,12 @@ codey worktree delete <id>
 ```
 
 创建命令从指定基准的已提交状态开始，默认基准是 `HEAD`。删除保留分支，只适用于 Codey 管理的工作树。当前目录位于工作树根或子目录时无法删除，有改动的工作树也会保留。工作树与原仓库共享 Git 对象和引用。需要隔离文件权限时另选沙箱。 [更多工作树用法](https://github.com/yaoshining/codey/blob/main/codey/README.md#work-in-a-separate-git-checkout)
+
+### Y3 原生 Codey worktree
+
+支持启动信任协议的 Linux 或 macOS 主机上，Y3 与 Codey 搭配时，未决定的 worktree 会在首条请求前显示信任选择。**Trust for this launch** 允许当前 Codey 进程加载该 worktree 的项目设置、扩展、技能、提示词和 MCP。**Continue without trust**、取消和超时保持限制。这次选择只用于当前启动。Codey 会复核目标，已有拒绝和 `--no-approve` 优先。
+
+若 Y3 保存了此 worktree 的创建记录，Codey 会交叉核对 Git 的 worktree 登记。原仓库已明确可信时，该 worktree 可沿用决定，信任表无需新增条目。源目录搬迁后，旧的创建记录不能授权继承。Git 仍可确认实际工作树时，Codey 会询问这一次是否信任该工作树。受管环境、委派线程和原生 Auto 沿用各自的启动路径。旧版组合继续使用现有信任行为。[Y3 接入](https://github.com/yaoshining/y3code/pull/15)
 
 ## T3 Code
 
@@ -60,7 +78,9 @@ codey worktree delete <id>
 
 Codey 通过 stdio 协商 ACP v1，支持文本流、模型和推理档位、停止对话以及在同一工作目录恢复。ACP 会话与 Pi RPC 和普通 Codey 会话分开保存。使用相同的 provider 和工作目录重新打开已建立的 ACP 聊天即可续接。
 
-**Permissions 菜单尚未接线。** T3 Beta 0.1.13 的 Local command adapter 不会把主界面的四档选择发送给 Codey。原有 `--sandbox=workspace-write` 启动参数下，即使界面显示 Supervised，工具仍可编辑工作区内允许写入的文件。如果需要固定只读，另建一条使用 `acp` 和 `--sandbox=read-only` 的 Local command 配置，再新建聊天。Codey 按启动配置执行，工具网络始终关闭。[ACP 权限选项](Sandbox.md#acp-权限)
+在项目聊天发一条单独的 `/review`、`/review <本地分支>` 或 `/review --commit <完整 SHA>` 可启动对应范围的只读审查，结果流式显示。审查不带聊天历史或可调用工具，也不生成项目文件。支持 ACP 表单的客户端可发 `/review --interactive`，先选范围，再选本地分支或提交，也可用表单的自定义答案手动输入。取消选择不启动审查。客户端不支持表单时，可直接使用前三条命令。设置页只展示命令信息。
+
+**Permissions 菜单尚未接线。** T3 Beta 0.1.13 的 Local command adapter 不会把主界面的四档选择发送给 Codey。原有 `--sandbox=workspace-write` 启动参数下，即使界面显示 Supervised，工具仍可编辑工作区内允许写入的文件。如果需要固定只读，另建一条使用 `acp` 和 `--sandbox=read-only` 的 Local command 配置，再新建聊天。Codey 按启动配置执行，工具网络始终关闭。[ACP 权限选项](https://github.com/yaoshining/codey/wiki/Sandbox#acp-权限)
 
 在 T3 设置中刷新此 provider，可读取普通 Codey 已配置的模型和每个模型的推理档位。通过 `/provider` 添加的模型在 ACP 列表中直接显示网关模型 ID，例如 `openai/gpt-6.2-sol`，选择仍使用包含 provider 的完整 ID。设置页从 T3 服务目录探测模型和个人技能名称、描述。要开始对话，请打开实际项目，让 Codey 在该项目启动 Seatbelt。
 
